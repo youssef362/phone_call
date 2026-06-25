@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>iPhone Voice Call</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    min-height: 100vh;
+    background: radial-gradient(ellipse at 30% 20%, #1a1a2e 0%, #0d0d1a 60%, #000 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: -apple-system, 'SF Pro Display', 'Helvetica Neue', sans-serif;
+    overflow: hidden;
+  }
+
+  .ambient {
+    position: absolute;
+    width: 340px; height: 680px;
+    border-radius: 60px;
+    background: radial-gradient(ellipse, rgba(120,120,255,0.15) 0%, transparent 70%);
+    filter: blur(40px);
+    pointer-events: none;
+  }
+
+  .iphone {
+    position: relative;
+    width: 320px; height: 650px;
+    background: linear-gradient(160deg, #2a2a2a 0%, #1a1a1a 40%, #111 100%);
+    border-radius: 54px;
+    box-shadow:
+      0 0 0 1px rgba(255,255,255,0.08),
+      0 0 0 2px rgba(0,0,0,0.9),
+      0 30px 80px rgba(0,0,0,0.8),
+      inset 0 1px 0 rgba(255,255,255,0.12);
+  }
+
+  .btn-side { position: absolute; background: linear-gradient(90deg,#222,#2e2e2e); border-radius: 3px; }
+  .btn-power  { right:-3px; top:160px; width:4px; height:70px; }
+  .btn-vol-up { left:-3px; top:130px; width:4px; height:40px; }
+  .btn-vol-down { left:-3px; top:182px; width:4px; height:40px; }
+  .btn-mute   { left:-3px; top:90px; width:4px; height:28px; }
+
+  .screen {
+    position: absolute;
+    inset: 8px;
+    border-radius: 46px;
+    overflow: hidden;
+    background: #000;
+  }
+
+  .screen::after {
+    content:''; position:absolute; top:0; left:0; right:0; height:1px;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.08), transparent);
+    z-index: 20;
+  }
+
+  /* Dynamic Island */
+  .dynamic-island {
+    position: absolute; top:12px; left:50%; transform:translateX(-50%);
+    width:110px; height:34px;
+    background:#000; border-radius:20px;
+    z-index:10; display:flex; align-items:center; justify-content:center; gap:10px;
+    transition: all 0.4s cubic-bezier(0.34,1.56,0.64,1);
+  }
+  .dynamic-island.active { width:200px; height:38px; }
+  .di-camera {
+    width:10px; height:10px; border-radius:50%;
+    background:#1a1a1a; border:1px solid #222; position:relative;
+  }
+  .di-camera::after {
+    content:''; position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+    width:5px; height:5px; border-radius:50%; background:rgba(50,50,80,0.8);
+  }
+  .di-call-indicator { display:none; align-items:center; gap:6px; font-size:11px; color:#4ade80; font-weight:500; }
+  .dynamic-island.active .di-call-indicator { display:flex; }
+  .dynamic-island.contacts-mode { width:190px; height:34px; }
+  .dynamic-island.contacts-mode .di-camera { display:none; }
+  .dynamic-island.contacts-mode .di-call-indicator { display:flex; }
+  .di-dot { width:7px; height:7px; border-radius:50%; background:#4ade80; animation:pulse-green 1.2s ease-in-out infinite; }
+  @keyframes pulse-green { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.5;transform:scale(0.7)} }
+
+  /* Status bar */
+  .status-bar {
+    position:absolute; top:0; left:0; right:0; height:58px;
+    display:flex; align-items:flex-end; justify-content:space-between;
+    padding:0 28px 6px; z-index:5;
+  }
+  .status-time { font-size:15px; font-weight:600; color:#fff; letter-spacing:-0.3px; }
+  .status-icons { display:flex; align-items:center; gap:5px; }
+  .signal-bars { display:flex; gap:2px; align-items:flex-end; }
+  .signal-bars span { width:3px; background:#fff; border-radius:1px; }
+  .signal-bars span:nth-child(1){height:4px}
+  .signal-bars span:nth-child(2){height:6px}
+  .signal-bars span:nth-child(3){height:9px}
+  .signal-bars span:nth-child(4){height:12px}
+  .wifi-icon { width:15px; height:11px; overflow:visible; }
+  .battery { display:flex; align-items:center; gap:2px; }
+  .battery-body { width:22px; height:11px; border:1.5px solid rgba(255,255,255,0.7); border-radius:3px; padding:1.5px; }
+  .battery-fill { height:100%; width:75%; background:#4ade80; border-radius:1px; }
+  .battery-tip { width:2px; height:5px; background:rgba(255,255,255,0.5); border-radius:0 1px 1px 0; }
+
+  /* ─── SCREEN LAYERS ─── */
+  .app-screen {
+    position:absolute; inset:0;
+    display:flex; flex-direction:column;
+    transition: opacity 0.4s ease, transform 0.4s ease;
+  }
+  .app-screen.hidden { opacity:0; pointer-events:none; transform:translateY(10px); }
+
+  /* ─── CONTACTS SCREEN ─── */
+  #contactsScreen {
+    background: #000;
+    padding-top: 58px;
+  }
+
+  .contacts-header {
+    padding: 10px 18px 6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .contacts-title {
+    font-size: 32px;
+    font-weight: 800;
+    color: #fff;
+    letter-spacing: -0.8px;
+  }
+  .contacts-search {
+    margin: 6px 14px 8px;
+    background: rgba(255,255,255,0.08);
+    border-radius: 10px;
+    padding: 7px 12px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .contacts-search svg { opacity: 0.35; flex-shrink: 0; }
+  .contacts-search span { font-size:15px; color:rgba(255,255,255,0.3); }
+
+  .contacts-section-label {
+    font-size: 13px;
+    font-weight: 500;
+    color: rgba(255,255,255,0.35);
+    padding: 6px 18px 3px;
+    letter-spacing: 0.2px;
+  }
+
+  .contact-row {
+    display: flex;
+    align-items: center;
+    padding: 9px 18px;
+    gap: 12px;
+    cursor: pointer;
+    border-bottom: 1px solid rgba(255,255,255,0.07);
+    transition: background 0.15s;
+  }
+  .contact-row:active { background: rgba(255,255,255,0.05); }
+
+  .contact-avatar-sm {
+    width: 44px; height: 44px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 15px; font-weight: 700; color: #fff;
+    flex-shrink: 0;
+  }
+  .contact-avatar-sm.gray { background: linear-gradient(135deg, #444 0%, #2a2a2a 100%); }
+  .contact-avatar-sm.blue { background: linear-gradient(135deg, #1a7fa8 0%, #4db8d4 100%); }
+  .contact-avatar-sm.green { background: linear-gradient(135deg, #0d8c7a 0%, #2ecc7a 100%); }
+
+  .contact-info { flex: 1; }
+  .contact-info-name { font-size:16px; font-weight:500; color:#fff; letter-spacing:-0.1px; }
+  .contact-info-sub { font-size:13px; color:rgba(255,255,255,0.38); margin-top:1px; }
+
+  .contact-call-btn {
+    width: 36px; height: 36px;
+    border-radius: 50%;
+    background: rgba(52,199,89,0.18);
+    border: none;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    transition: background 0.15s, transform 0.1s;
+    flex-shrink: 0;
+  }
+  .contact-call-btn:active { transform: scale(0.9); background: rgba(52,199,89,0.35); }
+
+  /* ─── CONTACT DETAIL SCREEN ─── */
+  #detailScreen {
+    background: #000;
+    padding-top: 58px;
+  }
+  .detail-back {
+    display: flex; align-items: center; gap: 4px;
+    padding: 6px 16px 0;
+    cursor: pointer;
+  }
+  .detail-back span { font-size:16px; color:#007AFF; }
+
+  .detail-hero {
+    display: flex; flex-direction: column; align-items: center;
+    padding: 16px 20px 20px;
+  }
+  .detail-avatar {
+    width: 78px; height: 78px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 28px; font-weight: 600; color: #fff;
+    margin-bottom: 10px;
+  }
+  .detail-name { font-size: 22px; font-weight: 700; color: #fff; letter-spacing: -0.4px; }
+  .detail-company { font-size: 13px; color: rgba(255,255,255,0.45); margin-top:2px; }
+
+  .detail-actions {
+    display: flex; justify-content: center; gap: 20px;
+    padding: 0 20px 20px;
+  }
+  .detail-action-btn {
+    display: flex; flex-direction: column; align-items: center; gap: 5px;
+    cursor: pointer;
+  }
+  .detail-action-icon {
+    width: 52px; height: 52px; border-radius: 14px;
+    background: rgba(255,255,255,0.1);
+    display: flex; align-items: center; justify-content: center;
+    transition: background 0.15s, transform 0.1s;
+  }
+  .detail-action-icon.call-green { background: rgba(52,199,89,0.2); }
+  .detail-action-btn:active .detail-action-icon { transform: scale(0.92); background: rgba(255,255,255,0.18); }
+  .detail-action-label { font-size: 11px; color: rgba(255,255,255,0.5); }
+
+  .detail-section {
+    margin: 0 16px 12px;
+    background: rgba(255,255,255,0.07);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .detail-row {
+    padding: 12px 16px;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .detail-row:last-child { border-bottom: none; }
+  .detail-row-label { font-size: 12px; color: rgba(255,255,255,0.4); }
+  .detail-row-value { font-size: 15px; color: #007AFF; }
+  .detail-row-value.white { color: #fff; }
+
+  /* ─── CALLING SCREEN ─── */
+  #callingScreen {
+    background: linear-gradient(160deg, #0f0c29 0%, #302b63 50%, #24243e 100%);
+    padding-top: 58px;
+  }
+  #callingScreen::before {
+    content:''; position:absolute; inset:0;
+    background:
+      radial-gradient(circle at 30% 70%, rgba(99,54,200,0.4) 0%, transparent 50%),
+      radial-gradient(circle at 70% 30%, rgba(36,100,180,0.3) 0%, transparent 50%);
+    pointer-events: none;
+  }
+
+  .calling-inner {
+    display: flex; flex-direction: column; align-items: center;
+    padding-top: 40px;
+    position: relative; z-index: 1;
+    height: 100%;
+  }
+  .calling-status { font-size:14px; color:rgba(255,255,255,0.5); font-weight:500; letter-spacing:0.5px; text-transform:uppercase; margin-bottom:24px; }
+
+  .avatar-wrap { position:relative; margin-bottom:16px; }
+  .avatar-ring {
+    position:absolute; inset:-8px; border-radius:50%;
+    border:2px solid rgba(255,255,255,0.15);
+    animation: ring-pulse 2s ease-in-out infinite;
+  }
+  .avatar-ring-2 {
+    position:absolute; inset:-16px; border-radius:50%;
+    border:1.5px solid rgba(255,255,255,0.07);
+    animation: ring-pulse 2s ease-in-out infinite 0.4s;
+  }
+  @keyframes ring-pulse { 0%,100%{transform:scale(1);opacity:0.7} 50%{transform:scale(1.04);opacity:0.3} }
+
+  .pulse-rings { position:absolute; inset:-30px; pointer-events:none; }
+  .pulse-ring {
+    position:absolute; inset:0; border-radius:50%;
+    border:2px solid rgba(74,222,128,0.4);
+    animation: pulse-out 2s ease-out infinite;
+  }
+  .pulse-ring:nth-child(2){animation-delay:0.6s}
+  .pulse-ring:nth-child(3){animation-delay:1.2s}
+  @keyframes pulse-out { 0%{transform:scale(0.8);opacity:0.8} 100%{transform:scale(1.6);opacity:0} }
+
+  .avatar {
+    width:90px; height:90px; border-radius:50%;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    display:flex; align-items:center; justify-content:center;
+    font-size:32px; font-weight:600; color:#fff; letter-spacing:-1px;
+    position:relative; z-index:1;
+  }
+
+  .contact-name { font-size:28px; font-weight:600; color:#fff; letter-spacing:-0.5px; margin-bottom:6px; margin-top:28px; }
+  .call-timer { font-size:16px; color:rgba(255,255,255,0.7); font-variant-numeric:tabular-nums; letter-spacing:0.5px; }
+
+  .waveform { display:flex; align-items:center; gap:3px; height:32px; margin-top:12px; }
+  .wave-bar { width:3px; background:rgba(255,255,255,0.6); border-radius:2px; animation:wave 1.2s ease-in-out infinite; }
+  .wave-bar:nth-child(1){animation-delay:0s;height:8px}
+  .wave-bar:nth-child(2){animation-delay:0.1s;height:20px}
+  .wave-bar:nth-child(3){animation-delay:0.2s;height:28px}
+  .wave-bar:nth-child(4){animation-delay:0.3s;height:14px}
+  .wave-bar:nth-child(5){animation-delay:0.15s;height:24px}
+  .wave-bar:nth-child(6){animation-delay:0.25s;height:10px}
+  .wave-bar:nth-child(7){animation-delay:0.05s;height:18px}
+  @keyframes wave { 0%,100%{transform:scaleY(0.4);opacity:0.5} 50%{transform:scaleY(1);opacity:1} }
+
+  .action-grid {
+    display:grid; grid-template-columns:repeat(3,1fr);
+    gap:14px; padding:0 22px; width:100%; margin-top:24px;
+  }
+  .action-btn { display:flex; flex-direction:column; align-items:center; gap:7px; cursor:pointer; }
+  .action-icon {
+    width:56px; height:56px; border-radius:50%;
+    background:rgba(255,255,255,0.12);
+    display:flex; align-items:center; justify-content:center;
+    transition:transform 0.15s, background 0.15s;
+    backdrop-filter:blur(10px);
+  }
+  .action-icon.active-state { background:rgba(255,255,255,0.92); }
+  .action-btn:active .action-icon { transform:scale(0.92); }
+  .action-icon svg { width:22px; height:22px; }
+  .action-label { font-size:11px; color:rgba(255,255,255,0.7); }
+
+  .btn-end {
+    background:#FF3B30; box-shadow:0 4px 20px rgba(255,59,48,0.6);
+    width:72px; height:72px; border-radius:50%; border:none; cursor:pointer;
+    display:flex; align-items:center; justify-content:center;
+    transition:transform 0.15s; margin:0 auto;
+  }
+  .btn-end:active { transform:scale(0.92); }
+
+  .home-indicator {
+    position:absolute; bottom:10px; left:50%; transform:translateX(-50%);
+    width:120px; height:5px; background:rgba(255,255,255,0.25); border-radius:3px; z-index:10;
+  }
+
+  elevenlabs-convai { display:none !important; }
+</style>
+</head>
+<body>
+
+<div class="ambient"></div>
+
+<div class="iphone">
+  <div class="btn-side btn-mute"></div>
+  <div class="btn-side btn-vol-up"></div>
+  <div class="btn-side btn-vol-down"></div>
+  <div class="btn-side btn-power"></div>
+
+  <div class="screen">
+
+    <!-- Dynamic Island -->
+    <div class="dynamic-island" id="dynamicIsland">
+      <div class="di-camera" id="diCamera"></div>
+      <div class="di-call-indicator" id="diIndicator">
+        <div class="di-dot"></div>
+        <span>Reyada</span>
+      </div>
+    </div>
+
+    <!-- Status Bar -->
+    <div class="status-bar">
+      <div class="status-time" id="statusTime">11:25</div>
+      <div class="status-icons">
+        <div class="signal-bars"><span></span><span></span><span></span><span></span></div>
+        <svg class="wifi-icon" viewBox="0 0 15 11" fill="none">
+          <path d="M7.5 10L7.5 10" stroke="white" stroke-width="2" stroke-linecap="round"/>
+          <path d="M5.2 7.8C6.0 7.0 8.0 7.0 9.8 7.8" stroke="white" stroke-width="1.5" stroke-linecap="round"/>
+          <path d="M2.8 5.5C4.5 3.8 10.5 3.8 12.2 5.5" stroke="white" stroke-width="1.5" stroke-linecap="round"/>
+          <path d="M0.5 3.2C3.0 0.8 12.0 0.8 14.5 3.2" stroke="white" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+        <div class="battery">
+          <div class="battery-body"><div class="battery-fill"></div></div>
+          <div class="battery-tip"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ① CONTACTS SCREEN -->
+    <div class="app-screen" id="contactsScreen">
+      <div class="contacts-header">
+        <div class="contacts-title">Contacts</div>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.5)" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+      </div>
+      <div class="contacts-search">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <span>Search</span>
+      </div>
+
+      <div class="contacts-section-label">D</div>
+
+      <!-- Reyada — tappable row -->
+      <div class="contact-row" onclick="showDetail()">
+        <div class="contact-avatar-sm">RY</div>
+        <div class="contact-info">
+          <div class="contact-info-name">Reyada</div>
+          <div class="contact-info-sub">mobile</div>
+        </div>
+        <button class="contact-call-btn" onclick="event.stopPropagation(); startCall()">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#34C759" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07A19.5 19.5 0 013.07 8.63 19.79 19.79 0 01.47 4.18 2 2 0 012.44 2h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L6.91 9.91a16 16 0 006.79 6.79l1.78-1.78a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="contacts-section-label">J</div>
+      <div class="contact-row">
+        <div class="contact-avatar-sm blue">JM</div>
+        <div class="contact-info">
+          <div class="contact-info-name">James Miller</div>
+          <div class="contact-info-sub">mobile</div>
+        </div>
+        <button class="contact-call-btn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#34C759" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07A19.5 19.5 0 013.07 8.63 19.79 19.79 0 01.47 4.18 2 2 0 012.44 2h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L6.91 9.91a16 16 0 006.79 6.79l1.78-1.78a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="contacts-section-label">S</div>
+      <div class="contact-row">
+        <div class="contact-avatar-sm green">SA</div>
+        <div class="contact-info">
+          <div class="contact-info-name">Sara Ahmed</div>
+          <div class="contact-info-sub">iPhone</div>
+        </div>
+        <button class="contact-call-btn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#34C759" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07A19.5 19.5 0 013.07 8.63 19.79 19.79 0 01.47 4.18 2 2 0 012.44 2h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L6.91 9.91a16 16 0 006.79 6.79l1.78-1.78a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="contacts-section-label">T</div>
+      <div class="contact-row">
+        <div class="contact-avatar-sm gray">TK</div>
+        <div class="contact-info">
+          <div class="contact-info-name">Tom Keller</div>
+          <div class="contact-info-sub">work</div>
+        </div>
+        <button class="contact-call-btn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#34C759" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07A19.5 19.5 0 013.07 8.63 19.79 19.79 0 01.47 4.18 2 2 0 012.44 2h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L6.91 9.91a16 16 0 006.79 6.79l1.78-1.78a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- ② CONTACT DETAIL SCREEN -->
+    <div class="app-screen hidden" id="detailScreen">
+      <div class="detail-back" onclick="showContacts()">
+        <svg width="10" height="16" viewBox="0 0 10 16" fill="none"><path d="M8 2L2 8L8 14" stroke="#007AFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>Contacts</span>
+      </div>
+      <div class="detail-hero">
+        <div class="detail-avatar">RY</div>
+        <div class="detail-name">Reyada</div>
+        <div class="detail-company">Dental Clinic</div>
+      </div>
+      <div class="detail-actions">
+        <div class="detail-action-btn" onclick="startCall()">
+          <div class="detail-action-icon call-green">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#34C759" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07A19.5 19.5 0 013.07 8.63 19.79 19.79 0 01.47 4.18 2 2 0 012.44 2h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L6.91 9.91a16 16 0 006.79 6.79l1.78-1.78a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/>
+            </svg>
+          </div>
+          <div class="detail-action-label">call</div>
+        </div>
+        <div class="detail-action-btn">
+          <div class="detail-action-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.6)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
+          </div>
+          <div class="detail-action-label">message</div>
+        </div>
+        <div class="detail-action-btn">
+          <div class="detail-action-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.6)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+          </div>
+          <div class="detail-action-label">mail</div>
+        </div>
+      </div>
+      <div class="detail-section">
+        <div class="detail-row">
+          <div class="detail-row-label">mobile</div>
+          <div class="detail-row-value">+1 (555) 234-5678</div>
+        </div>
+        <div class="detail-row">
+          <div class="detail-row-label">email</div>
+          <div class="detail-row-value">hello@reyada.com</div>
+        </div>
+      </div>
+      <div class="detail-section">
+        <div class="detail-row">
+          <div class="detail-row-label">notes</div>
+          <div class="detail-row-value white">AI receptionist</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ③ CALLING SCREEN -->
+    <div class="app-screen hidden" id="callingScreen">
+      <div class="calling-inner">
+        <div class="calling-status" id="callingStatus">Calling...</div>
+
+        <div class="avatar-wrap">
+          <div class="pulse-rings" id="pulseRings">
+            <div class="pulse-ring"></div>
+            <div class="pulse-ring"></div>
+            <div class="pulse-ring"></div>
+          </div>
+          <div class="avatar-ring" id="avatarRing" style="display:none"></div>
+          <div class="avatar-ring-2" id="avatarRing2" style="display:none"></div>
+          <div class="avatar">RY</div>
+        </div>
+
+        <div class="contact-name">Reyada</div>
+        <div class="call-timer" id="callTimer" style="visibility:hidden">0:00</div>
+
+        <div class="waveform" id="waveform" style="display:none">
+          <div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div>
+          <div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div>
+          <div class="wave-bar"></div>
+        </div>
+
+        <!-- Action buttons (shown once connected) -->
+        <div class="action-grid" id="actionGrid" style="display:none">
+          <div class="action-btn" onclick="toggleAction(this)">
+            <div class="action-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/>
+                <path d="M19 10v2a7 7 0 01-14 0v-2"/>
+                <line x1="12" y1="19" x2="12" y2="23"/>
+                <line x1="8" y1="23" x2="16" y2="23"/>
+              </svg>
+            </div>
+            <span class="action-label">mute</span>
+          </div>
+          <div class="action-btn" onclick="toggleAction(this)">
+            <div class="action-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="4" height="4" rx="1"/><rect x="10" y="3" width="4" height="4" rx="1"/><rect x="17" y="3" width="4" height="4" rx="1"/>
+                <rect x="3" y="10" width="4" height="4" rx="1"/><rect x="10" y="10" width="4" height="4" rx="1"/><rect x="17" y="10" width="4" height="4" rx="1"/>
+                <rect x="3" y="17" width="4" height="4" rx="1"/><rect x="10" y="17" width="4" height="4" rx="1"/><rect x="17" y="17" width="4" height="4" rx="1"/>
+              </svg>
+            </div>
+            <span class="action-label">keypad</span>
+          </div>
+          <div class="action-btn" onclick="toggleAction(this)">
+            <div class="action-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                <path d="M19.07 4.93a10 10 0 010 14.14M15.54 8.46a5 5 0 010 7.07"/>
+              </svg>
+            </div>
+            <span class="action-label">speaker</span>
+          </div>
+          <div class="action-btn" onclick="toggleAction(this)">
+            <div class="action-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/>
+                <line x1="19" y1="8" x2="19" y2="14"/><line x1="16" y1="11" x2="22" y2="11"/>
+              </svg>
+            </div>
+            <span class="action-label">add call</span>
+          </div>
+          <div class="action-btn" onclick="toggleAction(this)">
+            <div class="action-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="23 7 16 12 23 17 23 7"/>
+                <rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
+              </svg>
+            </div>
+            <span class="action-label">facetime</span>
+          </div>
+          <div class="action-btn" onclick="toggleAction(this)">
+            <div class="action-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/>
+                <path d="M23 21v-2a4 4 0 00-3-3.87m-4-12a4 4 0 010 7.75"/>
+              </svg>
+            </div>
+            <span class="action-label">contacts</span>
+          </div>
+        </div>
+
+        <div style="margin-top:auto; margin-bottom:32px; display:flex; flex-direction:column; align-items:center; gap:8px;">
+          <button class="btn-end" onclick="endCall()">
+            <svg viewBox="0 0 24 24" fill="white" width="30" height="30">
+              <path d="M6.6 10.8c1.4 2.8 3.8 5.1 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1C10.6 21 3 13.4 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1L6.6 10.8z" transform="rotate(135,12,12)"/>
+            </svg>
+          </button>
+          <span style="font-size:12px; color:rgba(255,255,255,0.4);">end</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="home-indicator"></div>
+  </div><!-- /screen -->
+</div><!-- /iphone -->
+
+<elevenlabs-convai agent-id="agent_1401kvxhd40aepma0xm51m8hrb46" id="elevenWidget"></elevenlabs-convai>
+<script src="https://unpkg.com/@elevenlabs/convai-widget-embed" async type="text/javascript"></script>
+
+<script>
+  let callSeconds = 0, timerInterval = null;
+
+  function updateClock() {
+    const now = new Date();
+    let h = now.getHours(), m = now.getMinutes();
+    h = h % 12 || 12;
+    document.getElementById('statusTime').textContent = '11:25';
+  }
+  updateClock();
+  // Fixed clock - no interval needed
+
+  // Start on contacts screen with DI showing green dot
+  document.getElementById('dynamicIsland').classList.add('contacts-mode');
+
+  function showContacts() {
+    document.getElementById('detailScreen').classList.add('hidden');
+    document.getElementById('contactsScreen').classList.remove('hidden');
+    document.getElementById('dynamicIsland').classList.add('contacts-mode');
+    document.getElementById('dynamicIsland').classList.remove('active');
+  }
+
+  function showDetail() {
+    document.getElementById('contactsScreen').classList.add('hidden');
+    document.getElementById('detailScreen').classList.remove('hidden');
+    document.getElementById('dynamicIsland').classList.remove('contacts-mode');
+  }
+
+  function startCall() {
+    document.getElementById('contactsScreen').classList.add('hidden');
+    document.getElementById('detailScreen').classList.add('hidden');
+    document.getElementById('callingScreen').classList.remove('hidden');
+    document.getElementById('dynamicIsland').classList.remove('contacts-mode');
+
+    // After 3s "ringing", connect the call
+    setTimeout(() => connectCall(), 3000);
+  }
+
+  function connectCall() {
+    document.getElementById('callingStatus').textContent = 'Connected';
+    document.getElementById('pulseRings').style.display = 'none';
+    document.getElementById('avatarRing').style.display = 'block';
+    document.getElementById('avatarRing2').style.display = 'block';
+    document.getElementById('waveform').style.display = 'flex';
+    document.getElementById('actionGrid').style.display = 'grid';
+    document.getElementById('callTimer').style.visibility = 'visible';
+    document.getElementById('dynamicIsland').classList.add('active');
+
+    callSeconds = 0;
+    timerInterval = setInterval(() => {
+      callSeconds++;
+      const m = Math.floor(callSeconds / 60);
+      const s = callSeconds % 60;
+      document.getElementById('callTimer').textContent = `${m}:${s.toString().padStart(2,'0')}`;
+    }, 1000);
+
+    // Trigger ElevenLabs
+    const widget = document.getElementById('elevenWidget');
+    widget.classList.add('visible');
+    setTimeout(() => {
+      const shadow = widget.shadowRoot;
+      if (shadow) { const btn = shadow.querySelector('button'); if (btn) btn.click(); }
+    }, 800);
+  }
+
+  function endCall() {
+    clearInterval(timerInterval);
+    document.getElementById('callingScreen').classList.add('hidden');
+    document.getElementById('dynamicIsland').classList.remove('active');
+    document.getElementById('elevenWidget').classList.remove('visible');
+
+    // Reset calling screen state for next call
+    document.getElementById('callingStatus').textContent = 'Calling...';
+    document.getElementById('pulseRings').style.display = 'block';
+    document.getElementById('avatarRing').style.display = 'none';
+    document.getElementById('avatarRing2').style.display = 'none';
+    document.getElementById('waveform').style.display = 'none';
+    document.getElementById('actionGrid').style.display = 'none';
+    document.getElementById('callTimer').style.visibility = 'hidden';
+    document.getElementById('callTimer').textContent = '0:00';
+
+    setTimeout(() => document.getElementById('contactsScreen').classList.remove('hidden'), 400);
+  }
+
+  function toggleAction(el) {
+    const icon = el.querySelector('.action-icon');
+    icon.classList.toggle('active-state');
+    icon.querySelectorAll('svg *').forEach(el => {
+      el.style.stroke = icon.classList.contains('active-state') ? '#1a1a1a' : 'white';
+    });
+  }
+</script>
+</body>
+</html>
